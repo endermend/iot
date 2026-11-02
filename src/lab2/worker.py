@@ -22,11 +22,34 @@ write_api = influx_client.write_api(
 def on_connect(client, userdata, flags, reason_code, properties=None):
     if not reason_code.is_failure:
         print("[OK] MQTT connected")
-        client.subscribe(TOPIC)
+        client.subscribe(W_TOPIC)
     else:
         print(f"[ERR] connect failed: {reason_code}")
 
-def on_message(client, userdata, msg):
+
+T_HIGH, T_LOW = 0.0, -3.0
+actuator_states: dict[str, str] = {}
+def evaluate_cooling_rule(mqtt_clinet, write_api, student_id: str, device_id: str, temp: float):
+    current_state = actuator_states.get(device_id, None)
+    if temp > T_HIGH:
+        next_state = "ON"
+    elif temp < T_LOW:
+        next_state = "OFF"
+    else:
+        next_state = current_state or "OFF"
+    if next_state != current_state:
+        actuator_states[device_id] = next_state
+        mqtt_client.publish(L_TOPIC, next_state, qos=1, retain=True)
+        led_val = 1 if next_state == "ON" else 0
+        event_pt = (
+            Point("actuator_events")
+            .tag("student_id", student_id)
+            .field("led_state", led_val)
+        )
+        write_api.write(bucket=BUCKET, org=ORG, record=event_pt)
+
+
+def on_message(client: mqtt.Client, userdata, msg: mqtt.MQTTMessage):
     student_id = msg.topic.split("/")[1]
     try:
         data = TelemetryContract.model_validate(json.loads(msg.payload))
@@ -48,6 +71,9 @@ def on_message(client, userdata, msg):
     )
     write_api.write(bucket=BUCKET, org=ORG, record=point)
     print(f"[OK] {data.temp} C, {data.humidity} %")
+
+    evaluate_cooling_rule(client, write_api, student_id, data.device_id, data.temp)
+
 
 if __name__ == "__main__":
     mqtt_client = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2, client_id="kOOha4chvHqpjCmkdDnLD1CHUNo9f0ZE") # type: ignore[attr-defined, call-arg]

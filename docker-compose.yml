@@ -36,12 +36,17 @@ services:
         image: grafana/grafana:12.3.11
         container_name: grafana
         restart: unless-stopped
+        ports:
+            - "3000:3000"
         environment:
             - GF_SECURITY_ADMIN_USER=${IOT_USERNAME}
             - GF_SECURITY_ADMIN_PASSWORD=${IOT_PASSWORD}
             - GF_USERS_ALLOW_SIGN_UP=false
         volumes:
             - grafana_data:/var/lib/grafana
+        networks:
+            - iot_secure_net
+
         depends_on:
             influxdb:
                 condition: service_healthy
@@ -56,9 +61,7 @@ services:
         volumes:
             - ./nginx/grafana.conf:/etc/nginx/conf.d/default.conf:ro
         networks:
-            - iot-net
-        depends_on:
-            - grafana
+            - iot_secure_net
     
     worker:
         <<: *common-settings

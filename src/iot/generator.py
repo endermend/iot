@@ -1,7 +1,6 @@
 import json
 import math
 import random
-import time
 
 import paho.mqtt.client as mqtt
 from faketelemetry import (
@@ -42,10 +41,11 @@ def main() -> None:
         humi_val = p['1'][1]
         temp_val = -5 + temp_val * 25
         humi_val = 20 + humi_val * 75
+        humi_val = math.exp(humi_val) if humi_val < 0e-5 else humi_val + 1
         c.publish(
-            TOPIC,
-            payload=json.dumps({"temp": temp_val, "humidity": humi_val}),
-            )
+            W_TOPIC,
+            payload=json.dumps({"temp": temp_val, "humidity": humi_val, "device_id": "fake_telemetry"}),
+        )
     c.loop_stop()
     c.disconnect()
 

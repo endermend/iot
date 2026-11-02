@@ -15,7 +15,7 @@ c = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2, client_id
 c.connect(BROKER, PORT)
 c.loop_start()
 for p in BAD:
-    c.publish(TOPIC, p).wait_for_publish()
+    c.publish(W_TOPIC, p).wait_for_publish()
     time.sleep(0.5)
 c.loop_stop()
 c.disconnect()
