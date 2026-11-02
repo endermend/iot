@@ -1,0 +1,97 @@
+x-common-settings: &common-settings
+    build:
+        context: .
+        dockerfile: Dockerfile
+    networks:
+        - iot_secure_net
+    environment:
+        - IOT_INFLUX_URL=http://influxdb:${IOT_INFLUX_PORT}
+services:
+    influxdb:
+        image: influxdb:2.7-alpine
+        container_name: iot_influxdb
+        ports:
+            - "${IOT_INFLUX_PORT}:${IOT_INFLUX_PORT}"
+        networks:
+            - iot_secure_net
+        environment:
+            - DOCKER_INFLUXDB_INIT_MODE=setup
+            - DOCKER_INFLUXDB_INIT_USERNAME=${IOT_USERNAME}
+            - DOCKER_INFLUXDB_INIT_PASSWORD=${IOT_PASSWORD}
+            - DOCKER_INFLUXDB_INIT_ORG=${IOT_ORG}
+            - DOCKER_INFLUXDB_INIT_BUCKET=${IOT_BUCKET}
+            - DOCKER_INFLUXDB_INIT_RETENTION=7d
+            - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${IOT_ADMIN_TOKEN}
+        volumes:
+            - influxdb_data:/var/lib/influxdb2
+        healthcheck:
+            test: ["CMD", "influx", "ping"]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+            start_period: 15s
+        restart: unless-stopped
+
+    grafana:
+        image: grafana/grafana:12.3.11
+        container_name: grafana
+        restart: unless-stopped
+        environment:
+            - GF_SECURITY_ADMIN_USER=${IOT_USERNAME}
+            - GF_SECURITY_ADMIN_PASSWORD=${IOT_PASSWORD}
+            - GF_USERS_ALLOW_SIGN_UP=false
+        volumes:
+            - grafana_data:/var/lib/grafana
+        depends_on:
+            influxdb:
+                condition: service_healthy
+    
+    nginx:
+        image: nginx:1.27-alpine
+        container_name: nginx
+        restart: unless-stopped
+        ports:
+            - "80:80"
+            # - "443:443"
+        volumes:
+            - ./nginx/grafana.conf:/etc/nginx/conf.d/default.conf:ro
+        networks:
+            - iot-net
+        depends_on:
+            - grafana
+    
+    worker:
+        <<: *common-settings
+        container_name: iot_worker
+        command: WORKER
+        depends_on:
+            influxdb:
+                condition: service_healthy
+
+    anomaly:
+        <<: *common-settings
+        profiles: ["test"]
+        container_name: iot_anomaly
+        command: TEST
+        depends_on:
+            worker:
+                condition: service_started
+    
+    generator:
+        <<: *common-settings
+        profiles: ["generate"]
+        container_name: iot_generator
+        command: GENERATOR
+        depends_on:
+            worker:
+                condition: service_started
+        
+volumes:
+    influxdb_data:
+    grafana_data:
+
+networks:
+    iot_secure_net:
+        driver: bridge
+        driver_opts:
+            com.docker.network.bridge.enable_ip_masquerade: "true"

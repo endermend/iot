@@ -4,7 +4,14 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "faketelemetry>=0.4.1",
+    "influxdb-client>=1.50.0",
+    "paho-mqtt>=2.1.0",
+    "pydantic>=2.14.1",
+    "python-dotenv>=1.2.4",
+    "types-paho-mqtt>=1.6.0.20240321",
+]
 
 [project.scripts]
 iot = "iot:main"
