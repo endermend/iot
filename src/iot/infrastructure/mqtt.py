@@ -1,6 +1,6 @@
 """Создание MQTT-клиента."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 import paho.mqtt.client as mqtt
@@ -12,7 +12,7 @@ def create_mqtt_client(client_id: str) -> mqtt.Client:
 
 
 @contextmanager
-def publishing_client(client_id: str, broker: str, port: int) -> Iterator[mqtt.Client]:
+def publishing_client(client_id: str, broker: str, port: int) -> Generator[mqtt.Client]:
     """Подключить клиент для публикации и освободить его после работы."""
     client = create_mqtt_client(client_id)
     client.connect(broker, port)
