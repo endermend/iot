@@ -20,6 +20,7 @@ class InfluxTelemetryRepository:
         self.write_api = self.client.write_api(
             write_options=WriteOptions(batch_size=10, flush_interval=2000)
         )
+        self._last_actuator_event_ns = 0
 
     def write_weather(self, student_id: str, telemetry: Telemetry) -> None:
         """Записать погодные показания с временем приёма."""
@@ -34,12 +35,16 @@ class InfluxTelemetryRepository:
         self.write_api.write(bucket=self.settings.bucket, org=self.settings.org, record=point)
 
     def write_actuator_event(self, student_id: str, device_id: str, state: CoolingState) -> None:
-        """Записать изменение состояния исполнительного устройства."""
+        """Записать изменение состояния с отдельной наносекундной меткой."""
+        # События с одинаковыми тегами и меткой времени сливаются в InfluxDB.
+        timestamp_ns = max(time.time_ns(), self._last_actuator_event_ns + 1)
+        self._last_actuator_event_ns = timestamp_ns
         point = (
             Point("actuator_events")
             .tag("student_id", student_id)
             .tag("device_id", device_id)
             .field("led_state", 1 if state == CoolingState.ON else 0)
+            .time(timestamp_ns, WritePrecision.NS)
         )
         self.write_api.write(bucket=self.settings.bucket, org=self.settings.org, record=point)
 
