@@ -54,3 +54,4 @@ Dockerfile
 Dockerfile*
 docker-compose*.yml
 .dockerignore
+.env

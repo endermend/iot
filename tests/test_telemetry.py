@@ -17,8 +17,8 @@ class Repository:
     def write_weather(self, student_id, telemetry):
         self.calls.append(("weather", student_id, telemetry))
 
-    def write_actuator_event(self, student_id, device_id, state):
-        self.calls.append(("event", student_id, device_id, state))
+    def write_actuator_event(self, student_id, device_id, state, source):
+        self.calls.append(("event", student_id, device_id, state, source))
 
 
 class TelemetryTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(self.calls, [
             ("weather", "student", Telemetry(0, 50, "a")),
             ("publish", CoolingState.OFF),
-            ("event", "student", "a", CoolingState.OFF),
+            ("event", "student", "a", CoolingState.OFF, "auto_hysteresis"),
         ])
         self.calls.clear()
         process("a", -3)
@@ -51,6 +51,35 @@ class TelemetryTests(unittest.TestCase):
             ("publish", CoolingState.OFF),
             ("publish", CoolingState.OFF),
         ])
+
+    def test_override_authentication_and_modes(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        client = SimpleNamespace()
+        register_worker_handlers(client, "org/student/weather", "default", self.processor,
+                                 override_topic="org/student/override", operator_pin="1234")
+        def send(payload, *, retain=False):
+            message = SimpleNamespace(topic="org/student/override", payload=payload, retain=retain)
+            client.on_message(client, None, message)
+        output = StringIO()
+        with redirect_stdout(output):
+            for payload in (b"{", b'{"mode":"FORCE_ON","pin":"9999"}',
+                            b'{"mode":"bad","pin":"1234"}', b'{"mode":"FORCE_ON","pin":1234}'):
+                send(payload)
+            send(b'{"mode":"FORCE_ON","pin":"1234"}', retain=True)
+        self.assertEqual(self.calls, [])
+        self.assertNotIn("9999", output.getvalue())
+        self.assertNotIn("1234", output.getvalue())
+        send(b'{"mode":"FORCE_ON","pin":"1234"}')
+        send(b'{"mode":"FORCE_ON","pin":"1234"}')
+        self.processor.process("student", Telemetry(-4, 50, "default"))
+        send(b'{"mode":"AUTO","pin":"1234"}')
+        self.assertEqual([c for c in self.calls if c[0] == "event"], [
+            ("event", "student", "default", CoolingState.ON, "manual_override"),
+            ("event", "student", "default", CoolingState.OFF, "manual_override"),
+        ])
+        self.assertEqual(len([c for c in self.calls if c[0] == "publish"]), 3)
 
     def test_decode_defaults_and_invalid_payloads(self):
         self.assertEqual(decode_telemetry(b'{"temp": 1, "humidity": 2}', "default"), Telemetry(1, 2, "default"))
@@ -69,7 +98,7 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         client.on_message(client, None, SimpleNamespace(topic="org/student/weather", payload=b'{"temp": 1, "humidity": 2}'))
         self.assertEqual(self.calls[0], ("weather", "student", Telemetry(1, 2, "default")))
-        self.assertEqual(self.calls[1:], [("publish", CoolingState.ON), ("event", "student", "default", CoolingState.ON)])
+        self.assertEqual(self.calls[1:], [("publish", CoolingState.ON), ("event", "student", "default", CoolingState.ON, "auto_hysteresis")])
 
 
 if __name__ == "__main__":

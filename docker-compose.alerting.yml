@@ -1,0 +1,13 @@
+services:
+    grafana:
+        entrypoint: ["/bin/sh", "/opt/iot/provision-alerting.sh"]
+        environment:
+            INFLUX_READ_TOKEN: "${INFLUX_READ_TOKEN:-}"
+            IOT_ORG: "${IOT_ORG:-fefu}"
+            IOT_BUCKET: "${IOT_BUCKET:-iot_telemetry}"
+            IOT_STUDENT_ID: "${IOT_STUDENT_ID:-${STUDENT_ID:-}}"
+            TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+            TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
+        volumes:
+            - ./grafana/provisioning:/opt/iot/provisioning:ro
+            - ./grafana/provision-alerting.sh:/opt/iot/provision-alerting.sh:ro

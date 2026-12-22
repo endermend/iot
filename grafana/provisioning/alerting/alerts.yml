@@ -1,0 +1,62 @@
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: telegram
+    receivers:
+      - uid: iot-telegram
+        type: telegram
+        settings:
+          bottoken: "$TELEGRAM_BOT_TOKEN"
+          chatid: "@TELEGRAM_CHAT_ID@"
+policies:
+  - orgId: 1
+    receiver: telegram
+    group_by: [grafana_folder, alertname]
+groups:
+  - orgId: 1
+    name: iot-temperature
+    folder: IoT
+    interval: 10s
+    rules:
+      - uid: iot-temperature-high
+        title: High temperature
+        condition: C
+        noDataState: OK
+        execErrState: Error
+        for: 30s
+        data:
+          - refId: A
+            datasourceUid: iot-influx
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            model:
+              refId: A
+              query: |
+                from(bucket: v.defaultBucket)
+                  |> range(start: -1h)
+                  |> filter(fn: (r) => r._measurement == "weather_sensor" and r._field == "temperature" and r.student_id == "@IOT_STUDENT_ID@")
+                  |> last()
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [30]
+                  operator: {type: and}
+                  query: {params: [C]}
+                  reducer: {type: last, params: []}
+                  type: query

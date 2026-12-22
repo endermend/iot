@@ -4,15 +4,15 @@ x-common-settings: &common-settings
         dockerfile: Dockerfile
     networks:
         - iot_secure_net
-    environment:
+    environment: &mqtt-environment
         IOT_BROKER_URL: "${IOT_BROKER_URL:-}"
         IOT_WORKER_PORT: "${IOT_WORKER_PORT:-}"
         IOT_ORG: "${IOT_ORG:-fefu}"
-        IOT_STUDENT_ID: "${IOT_STUDENT_ID:-}"
+        IOT_STUDENT_ID: "${IOT_STUDENT_ID:-${STUDENT_ID:-}}"
+        IOT_TOPIC_OVERRIDE: "${IOT_TOPIC_OVERRIDE:-override}"
         IOT_TOPIC_WEATHER: "${IOT_TOPIC_WEATHER:-}"
         IOT_TOPIC_LED: "${IOT_TOPIC_LED:-}"
         IOT_INFLUX_URL: "${IOT_INFLUX_URL:-http://influxdb:8086}"
-        IOT_ADMIN_TOKEN: "${IOT_ADMIN_TOKEN:-}"
         IOT_BUCKET: "${IOT_BUCKET:-iot_telemetry}"
         DEFAULT_DEVICE: "${DEFAULT_DEVICE:-}"
 services:
@@ -20,7 +20,7 @@ services:
         image: influxdb:2.7-alpine
         container_name: iot_influxdb
         ports:
-            - "${IOT_INFLUX_PORT:-8086}:8086"
+            - "127.0.0.1:${IOT_INFLUX_PORT:-8086}:8086"
         networks:
             - iot_secure_net
         environment:
@@ -46,7 +46,7 @@ services:
         container_name: grafana
         restart: unless-stopped
         ports:
-            - "3000:3000"
+            - "127.0.0.1:3000:3000"
         environment:
             - GF_SECURITY_ADMIN_USER=${IOT_USERNAME}
             - GF_SECURITY_ADMIN_PASSWORD=${IOT_PASSWORD}
@@ -65,7 +65,7 @@ services:
         container_name: nginx
         restart: unless-stopped
         ports:
-            - "80:80"
+            - "127.0.0.1:80:80"
             # - "443:443"
         volumes:
             - ./nginx/grafana.conf:/etc/nginx/conf.d/default.conf:ro
@@ -76,9 +76,27 @@ services:
         <<: *common-settings
         container_name: iot_worker
         command: WORKER
+        environment:
+            <<: *mqtt-environment
+            INFLUX_WRITE_TOKEN: "${INFLUX_WRITE_TOKEN:-}"
+            OPERATOR_PIN: "${OPERATOR_PIN:-}"
         depends_on:
             influxdb:
                 condition: service_healthy
+
+    bot:
+        <<: *common-settings
+        profiles: ["bot"]
+        container_name: iot_bot
+        command: BOT
+        environment:
+            IOT_BROKER_URL: "${IOT_BROKER_URL:-}"
+            IOT_WORKER_PORT: "${IOT_WORKER_PORT:-}"
+            IOT_ORG: "${IOT_ORG:-fefu}"
+            IOT_STUDENT_ID: "${IOT_STUDENT_ID:-${STUDENT_ID:-}}"
+            IOT_TOPIC_OVERRIDE: "${IOT_TOPIC_OVERRIDE:-override}"
+            TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+            TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
 
     anomaly:
         <<: *common-settings

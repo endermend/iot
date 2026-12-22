@@ -1,6 +1,8 @@
 """Связь MQTT-сообщений с типами и сценариями приложения."""
 
+import hmac
 import json
+import re
 import time
 from collections.abc import Iterable
 
@@ -43,6 +45,9 @@ def register_worker_handlers(
     weather_topic: str,
     default_device: str,
     processor: TelemetryProcessor,
+    *,
+    override_topic: str | None = None,
+    operator_pin: str | None = None,
 ) -> None:
     """Подключает подписку и передаёт валидные сообщения обработчику."""
 
@@ -58,9 +63,32 @@ def register_worker_handlers(
             return
         print("[OK] MQTT connected")
         connected_client.subscribe(weather_topic)
+        if override_topic:
+            connected_client.subscribe(override_topic, qos=1)
 
     def on_message(_client: mqtt.Client, _userdata: object, message: mqtt.MQTTMessage) -> None:
-        print(message.topic)
+        if override_topic and message.topic == override_topic:
+            if message.retain:
+                print("[DROP] Сохранённая команда управления")
+                return
+            try:
+                values = json.loads(message.payload)
+                if not isinstance(values, dict):
+                    raise ValueError
+                mode = values.get("mode")
+                pin = values.get("pin")
+                device = values.get("device_id", default_device)
+                if (mode not in ("AUTO", "FORCE_ON", "FORCE_OFF")
+                        or not isinstance(pin, str) or re.fullmatch(r"[0-9]{4}", pin) is None
+                        or not isinstance(device, str) or not isinstance(operator_pin, str)
+                        or re.fullmatch(r"[0-9]{4}", operator_pin) is None
+                        or not hmac.compare_digest(pin, operator_pin)):
+                    raise ValueError
+            except (ValueError, TypeError):
+                print("[DROP] Некорректная команда управления")
+                return
+            processor.override(message.topic.split("/")[1], device, mode)
+            return
         if message.topic != weather_topic:
             return
         try:

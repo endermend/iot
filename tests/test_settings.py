@@ -43,3 +43,23 @@ class SettingsTests(unittest.TestCase):
                 with self.subTest(name=name), patch.dict(os.environ, {name: value}):
                     with self.assertRaises(ValidationError):
                         Settings(_env_file=None)
+
+    def test_override_alias_pin_and_write_only_token(self) -> None:
+        env = {
+            "STUDENT_ID": "student",
+            "OPERATOR_PIN": "0067",
+            "IOT_ADMIN_TOKEN": "test-admin",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            settings = Settings(_env_file=None)
+            self.assertEqual(settings.override_topic, "fefu/student/override")
+            self.assertIsNotNone(settings.operator_pin)
+            assert settings.operator_pin is not None
+            self.assertEqual(settings.operator_pin.get_secret_value(), "0067")
+            with self.assertRaisesRegex(ValueError, "INFLUX_WRITE_TOKEN"):
+                _ = settings.token
+            with patch.dict(os.environ, {"INFLUX_WRITE_TOKEN": "test-writer"}):
+                self.assertEqual(Settings(_env_file=None).token, "test-writer")
+            with patch.dict(os.environ, {"IOT_TOPIC_OVERRIDE": "undefined"}):
+                with self.assertRaises(ValidationError):
+                    Settings(_env_file=None)

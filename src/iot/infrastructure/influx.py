@@ -34,7 +34,7 @@ class InfluxTelemetryRepository:
         )
         self.write_api.write(bucket=self.settings.bucket, org=self.settings.org, record=point)
 
-    def write_actuator_event(self, student_id: str, device_id: str, state: CoolingState) -> None:
+    def write_actuator_event(self, student_id: str, device_id: str, state: CoolingState, source: str = "auto_hysteresis") -> None:
         """Записать изменение состояния с отдельной наносекундной меткой."""
         # События с одинаковыми тегами и меткой времени сливаются в InfluxDB.
         timestamp_ns = max(time.time_ns(), self._last_actuator_event_ns + 1)
@@ -43,6 +43,7 @@ class InfluxTelemetryRepository:
             Point("actuator_events")
             .tag("student_id", student_id)
             .tag("device_id", device_id)
+            .tag("source", source)
             .field("led_state", 1 if state == CoolingState.ON else 0)
             .time(timestamp_ns, WritePrecision.NS)
         )

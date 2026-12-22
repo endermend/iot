@@ -12,6 +12,7 @@ from iot.infrastructure.influx import InfluxTelemetryRepository
 from iot.infrastructure.mqtt import create_mqtt_client, publishing_client
 from iot.infrastructure.settings import Settings, load_settings
 from iot.infrastructure.simulator import simulated_telemetry
+from iot.presentation.bot import run_bot
 from iot.presentation.mqtt import (
     publish_anomalies,
     publish_simulated_telemetry,
@@ -21,6 +22,7 @@ from iot.presentation.mqtt import (
 WORKER_CLIENT_ID = "kOOha4chvHqpjCmkdDnLD1CHUN9f0ZE"
 GENERATOR_CLIENT_ID = "UMb9DiL2vVhc2p1BbEqeMWoLJ5QG3Snn"
 ANOMALY_CLIENT_ID = "B6dsSes82/eOJ9WHYDI54BOsuc6GxSjZ"
+BOT_CLIENT_ID = "iot-telegram-bot"
 
 Runner = Callable[[], None]
 
@@ -69,7 +71,17 @@ class WorkerProvider(Provider):
         processor: TelemetryProcessor,
     ) -> Runner:
         def run() -> None:
-            register_worker_handlers(client, settings.weather_topic, settings.default_device, processor)
+            pin = settings.operator_pin
+            if pin is not None:
+                settings.require_private_broker()
+            register_worker_handlers(
+                client,
+                settings.weather_topic,
+                settings.default_device,
+                processor,
+                override_topic=settings.override_topic,
+                operator_pin=pin.get_secret_value() if pin is not None else None,
+            )
             client.connect(settings.broker, settings.port)
             try:
                 client.loop_forever()
@@ -82,24 +94,32 @@ class WorkerProvider(Provider):
 class PublisherProvider(Provider):
     """Создаёт MQTT-сеанс и сценарий публикации."""
 
-    def __init__(self, generator: bool) -> None:
+    def __init__(self, mode: str) -> None:
         super().__init__()
-        self.generator = generator
+        self.mode = mode
 
     @provide(scope=Scope.APP)
     def client(self, settings: Settings) -> Iterator[mqtt.Client]:
-        if self.generator:
+        if self.mode == "GENERATOR":
             print("Hello from generator!")
-        client_id = GENERATOR_CLIENT_ID if self.generator else ANOMALY_CLIENT_ID
+        if self.mode == "BOT":
+            settings.require_private_broker()
+        client_id = {
+            "GENERATOR": GENERATOR_CLIENT_ID,
+            "TEST": ANOMALY_CLIENT_ID,
+            "BOT": f"{BOT_CLIENT_ID}-{settings.org}-{settings.student_id}",
+        }[self.mode]
         with publishing_client(client_id, settings.broker, settings.port) as client:
             yield client
 
     @provide(scope=Scope.APP)
     def runner(self, client: mqtt.Client, settings: Settings) -> Runner:
         def run() -> None:
-            if self.generator:
+            if self.mode == "GENERATOR":
                 print(settings.weather_topic)
                 publish_simulated_telemetry(client, settings.weather_topic, simulated_telemetry())
+            elif self.mode == "BOT":
+                run_bot(client, settings)
             else:
                 publish_anomalies(client, settings.weather_topic)
 
