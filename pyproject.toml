@@ -5,12 +5,12 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "dishka>=1.7",
     "faketelemetry>=0.4.1",
     "influxdb-client>=1.50.0",
     "paho-mqtt>=2.1.0",
     "pydantic>=2.14.1",
-    "python-dotenv>=1.2.4",
-    "types-paho-mqtt>=1.6.0.20240321",
+    "pydantic-settings>=2.12",
 ]
 
 [project.scripts]

@@ -54,7 +54,8 @@ def _fake_data(seed: int) -> CompositeGenerator:
 
 def simulated_telemetry() -> Iterator[Telemetry]:
     """Выдавать поток синтетических погодных показаний."""
-    multi_gen = MultiChannelTelemetryGenerator([_fake_data(42), _fake_data(43)])
+    # faketelemetry 0.4.1 использует generate_point() у каналов, включая CompositeGenerator.
+    multi_gen = MultiChannelTelemetryGenerator([_fake_data(42), _fake_data(43)])  # type: ignore[list-item]
     for point in multi_gen.stream(1 / 10):
         temperature = -5 + point["0"][1] * 25
         humidity = 20 + point["1"][1] * 75

@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch
 
@@ -12,11 +13,8 @@ class InfluxTelemetryRepositoryTests(unittest.TestCase):
     @patch("iot.infrastructure.influx.time.time_ns", side_effect=[100, 100, 99])
     @patch("iot.infrastructure.influx.InfluxDBClient")
     def test_actuator_events_keep_distinct_nanosecond_timestamps(self, client, clock):
-        settings = Settings(
-            broker="broker", port=1883, weather_topic="weather", led_topic="led",
-            influx_url="http://influx.invalid", token="dummy", org="org",
-            bucket="bucket", default_device="device",
-        )
+        with patch.dict(os.environ, {"IOT_ORG": "org", "IOT_BUCKET": "bucket"}, clear=True):
+            settings = Settings(_env_file=None)
         repository = InfluxTelemetryRepository(settings)
 
         for state in (CoolingState.OFF, CoolingState.ON, CoolingState.OFF):

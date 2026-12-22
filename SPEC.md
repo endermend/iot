@@ -16,9 +16,9 @@ Compose запускает InfluxDB 2.7, Grafana 12.3.11, nginx и worker. Grafa
 | --- | --- |
 | `domain` | Модель `Telemetry` хранит температуру, влажность и идентификатор устройства. `next_cooling_state()` вычисляет состояние по температуре и предыдущему состоянию. Домен не зависит от MQTT, InfluxDB и окружения. |
 | `application` | `TelemetryProcessor.process()` сохраняет показание, применяет правило охлаждения и при смене состояния публикует команду и записывает событие. Для хранения использует интерфейс `TelemetryRepository`, для отправки команды получает функцию при создании. |
-| `infrastructure` | `load_settings()` читает конфигурацию. `InfluxTelemetryRepository` преобразует данные и события в точки InfluxDB. `create_mqtt_client()` и `publishing_client()` создают MQTT-клиенты и управляют сеансом публикации. `simulated_telemetry()` выдаёт синтетические измерения. |
+| `infrastructure` | `Settings` читает и валидирует конфигурацию через Pydantic Settings. `InfluxTelemetryRepository` преобразует данные и события в точки InfluxDB. `create_mqtt_client()` и `publishing_client()` создают MQTT-клиенты и управляют сеансом публикации. `simulated_telemetry()` выдаёт синтетические измерения. |
 | `presentation` | `register_worker_handlers()` подключает подписку и входные обработчики MQTT. `decode_telemetry()` проверяет формат и преобразует сообщение в `Telemetry`. `publish_simulated_telemetry()` и `publish_anomalies()` отправляют синтетические и контрольные сообщения. |
-| `main.py` | `main()` выбирает режим и загружает настройки. `run_worker()`, `run_generator()` и `run_anomaly_check()` собирают зависимости и запускают соответствующий сценарий. |
+| `bootstrap.py` и `main.py` | `main()` выбирает режим и получает готовый сценарий из Dishka. Провайдеры создают настройки, MQTT-клиент, хранилище и обработчик по потребности выбранного режима. Контейнер закрывает ресурсы при завершении сценария. |
 
 Путь принятого сообщения проходит от MQTT-адаптера через обработчик приложения к хранилищу и издателю команд. Правило гистерезиса выполняется над доменными типами и может проверяться отдельно от транспорта и базы данных.
 
@@ -44,11 +44,11 @@ Compose запускает InfluxDB 2.7, Grafana 12.3.11, nginx и worker. Grafa
 
 ## Конфигурация
 
-Модуль конфигурации вызывает `load_dotenv()` и читает переменные окружения. Значения по умолчанию приведены для понимания работы без заданной переменной.
+`.env.example` перечисляет настройки для локального запуска и Compose. Pydantic Settings читает переменные процесса и `.env` из текущего рабочего каталога. Переменные процесса имеют приоритет. Пустые значения игнорируются, порты проверяются на диапазон от 1 до 65535.
 
 - MQTT и топики используют `IOT_BROKER_URL` с умолчанием `broker.hivemq.com`, `IOT_WORKER_PORT` с умолчанием `1883`, `IOT_ORG` с умолчанием `fefu`, `IOT_STUDENT_ID`, `IOT_TOPIC_WEATHER`, `IOT_TOPIC_LED` с умолчанием `undefined` для каждого из трёх последних.
-- Worker использует `IOT_INFLUX_PORT` с умолчанием `8086`, `IOT_ADMIN_TOKEN` с умолчанием `undefined`, `IOT_ORG`, `IOT_BUCKET` с умолчанием `iot_telemetry`, `DEFAULT_DEVICE` с умолчанием `esp32-01`. URL строится как `http://influxdb:<IOT_INFLUX_PORT>`.
-- Compose использует `IOT_INFLUX_PORT`, `IOT_USERNAME`, `IOT_PASSWORD`, `IOT_ORG`, `IOT_BUCKET`, `IOT_ADMIN_TOKEN` для портов и начальной настройки сервисов. Grafana получает те же имя и пароль администратора. Compose явно передаёт Python-процессам только `IOT_INFLUX_URL`. Код читает `IOT_INFLUX_PORT` и строит URL самостоятельно. Остальные настройки Python-процессы получают из собственного окружения или из значений по умолчанию. `IOT_INFLUX_PORT` в Compose задаёт обе стороны проброса порта, но не изменяет порт, на котором слушает InfluxDB внутри контейнера.
+- Worker использует `IOT_ADMIN_TOKEN` с умолчанием `undefined`, `IOT_ORG`, `IOT_BUCKET` с умолчанием `iot_telemetry` и `DEFAULT_DEVICE` с умолчанием `esp32-01`. Для подключения он использует `IOT_INFLUX_URL` при заданном HTTP(S)-адресе и `http://influxdb:<IOT_INFLUX_PORT>` при его отсутствии. Порт по умолчанию равен `8086`.
+- Compose передаёт настройки приложения в контейнеры worker, generator и anomaly. Внутри сети Compose адрес InfluxDB по умолчанию `http://influxdb:8086`. `IOT_INFLUX_PORT` задаёт порт на хосте, внутренний порт остаётся `8086`. `IOT_USERNAME` и `IOT_PASSWORD` используются InfluxDB и Grafana при начальной настройке.
 
 ## Проверка и критерии приёмки
 
@@ -60,9 +60,9 @@ IOT_ORG=doc_check IOT_BUCKET=doc_check IOT_ADMIN_TOKEN=synthetic_token \
 docker compose --env-file /dev/null --profile test --profile generate config --quiet
 ```
 
-Команда `uv run --locked python -B -m unittest discover -s tests` проверяет валидацию, границы гистерезиса и уникальность меток событий без внешних сервисов. Тесты не вызывают `load_settings()`.
+Команда `uv run --locked python -B -m unittest discover -s tests` проверяет настройки на временном файле, валидацию, границы гистерезиса и уникальность меток событий без внешних сервисов.
 
-`load_settings()` вызывает `load_dotenv()` при запуске выбранного режима. Для проверки Docker-сборки используй временный контекст с `Dockerfile`, `.dockerignore`, `pyproject.toml`, `uv.lock`, `README.md`, `entrypoint.sh` и исходниками пакета. Сборка из корня репозитория может передать `.env` в Docker, поскольку правила `.dockerignore` его не исключают.
+Dishka создаёт `Settings` при запуске выбранного режима. Для проверки Docker-сборки используй временный контекст с `Dockerfile`, `.dockerignore`, `pyproject.toml`, `uv.lock`, `README.md`, `entrypoint.sh` и исходниками пакета. Сборка из корня репозитория может передать `.env` в Docker, поскольку правила `.dockerignore` его не исключают.
 
 В подготовленной среде ручная интеграционная проверка должна подтвердить приём допустимого JSON, запись обоих полей и тегов, отбрасывание четырёх сообщений anomaly, а также переходы выше 0 и ниже -3. Для нового устройства быстро отправь температуры −1, 2, 0, −3 и −4 °C. Проверь команды `OFF` → `ON` → `OFF`, получение последней команды как retained-сообщения с QoS 1 и три отдельные точки InfluxDB с `led_state` 0, 1, 0 по возрастанию метки времени. Проверка зависит от доступного MQTT-брокера и настроенного InfluxDB. Anomaly является ручным smoke-сценарием и не содержит автоматических утверждений.
 
