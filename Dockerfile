@@ -30,16 +30,14 @@ RUN mkdir -p /files && chown nonroot:nonroot /files
 
 WORKDIR /app
 
-# 5. Копируем только то, что реально нужно для работы (код + виртуальное окружение)
+# 5. Копируем установленный пакет с зависимостями и точку запуска контейнера
 COPY --from=builder --chown=nonroot:nonroot /app/.venv /app/.venv
-COPY --from=builder --chown=nonroot:nonroot /app/src /app/src
 COPY --from=builder --chown=nonroot:nonroot /app/entrypoint.sh /app/entrypoint.sh
 
 RUN chmod +x /app/entrypoint.sh
 
 # 6. Блок ENV сгруппирован, дубликаты удалены
-ENV PYTHONPATH="/app/src" \
-    PATH="/app/.venv/bin:$PATH" \
+ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     UPLOAD_DIR="/files"
 
