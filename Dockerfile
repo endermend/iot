@@ -7,8 +7,7 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 WORKDIR /app
 
-COPY uv.lock pyproject.toml ./
-
+# 1. Монтируем кэш uv и файлы настроек прямо в RUN (не нужно делать COPY uv.lock ...)
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
@@ -16,36 +15,35 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 COPY . /app
 
+# 2. Финальная синхронизация проекта
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-editable --no-install-project
+    uv sync --locked --no-editable
 
 FROM python:3.14-slim-bookworm
 
+# 3. Флаг --create-home не нужен, если мы переопределяем WORKDIR на /app
 RUN groupadd --system --gid 10000 nonroot \
-    && useradd --system --gid 10000 --uid 10000 --create-home nonroot
+    && useradd --system --gid 10000 --uid 10000 nonroot
 
-COPY --from=builder --chown=nonroot:nonroot /app /app
+# 4. Создаем папку /files сразу от лица нужного пользователя (минус лишние RUN chmod/chown)
+RUN mkdir -p /files && chown nonroot:nonroot /files
 
-RUN chmod +x /app/entrypoint.sh && \
-    chown -R nonroot:nonroot /app
+WORKDIR /app
 
-RUN mkdir -p /files && \
-    chown -R nonroot:nonroot /files && \
-    chmod 755 /files
+# 5. Копируем только то, что реально нужно для работы (код + виртуальное окружение)
+COPY --from=builder --chown=nonroot:nonroot /app/.venv /app/.venv
+COPY --from=builder --chown=nonroot:nonroot /app/src /app/src
+COPY --from=builder --chown=nonroot:nonroot /app/entrypoint.sh /app/entrypoint.sh
 
+RUN chmod +x /app/entrypoint.sh
+
+# 6. Блок ENV сгруппирован, дубликаты удалены
 ENV PYTHONPATH="/app/src" \
     PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     UPLOAD_DIR="/files"
 
-ENV PYTHONPATH="/app/src" \
-    PATH="/app/.venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1
-
 USER nonroot
 
-WORKDIR /app
-
 ENTRYPOINT ["/app/entrypoint.sh"]
-
 CMD ["WORKER"]

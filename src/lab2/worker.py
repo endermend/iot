@@ -44,6 +44,7 @@ def evaluate_cooling_rule(mqtt_clinet, write_api, student_id: str, device_id: st
         event_pt = (
             Point("actuator_events")
             .tag("student_id", student_id)
+            .tag("device_id", device_id)
             .field("led_state", led_val)
         )
         write_api.write(bucket=BUCKET, org=ORG, record=event_pt)
@@ -51,6 +52,9 @@ def evaluate_cooling_rule(mqtt_clinet, write_api, student_id: str, device_id: st
 
 def on_message(client: mqtt.Client, userdata, msg: mqtt.MQTTMessage):
     student_id = msg.topic.split("/")[1]
+    print(msg.topic)
+    if msg.topic != W_TOPIC:
+        return
     try:
         data = TelemetryContract.model_validate(json.loads(msg.payload))
     except json.JSONDecodeError as e:

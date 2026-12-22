@@ -36,6 +36,7 @@ def main() -> None:
     temp_gen = fake_data(42)
     humi_gen = fake_data(43)
     multi_gen = MultiChannelTelemetryGenerator([temp_gen, humi_gen])
+    print(W_TOPIC)
     for p in multi_gen.stream(1/10):
         temp_val = p['0'][1]
         humi_val = p['1'][1]
